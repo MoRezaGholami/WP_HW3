@@ -4,12 +4,13 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
 from rest_framework import status
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ads.access import reject_resource_id_swap, require_ad_owner, require_owner_or_admin
 from ads.exceptions import Conflict
 from ads.images import validate_image_set
 from ads.models import Ad, AdImage, Category, City
@@ -387,10 +388,8 @@ class AdDetailView(APIView):
     def patch(self, request, ad_id):
         ad = get_ad_or_404(ad_id)
         sync_ad_expiry(ad)
-        if ad.owner_id != request.user.id:
-            if can_view_ad(request.user, ad):
-                raise PermissionDenied('Only the ad owner can edit this ad.')
-            raise Http404
+        require_ad_owner(request, ad, 'Only the ad owner can edit this ad.')
+        reject_resource_id_swap(request, ad)
         if ad.status in {Ad.Status.ARCHIVED, Ad.Status.EXPIRED}:
             raise Conflict('Archived or expired ads cannot be edited.')
 
@@ -471,12 +470,7 @@ class AdDetailView(APIView):
     def delete(self, request, ad_id):
         ad = get_ad_or_404(ad_id)
         sync_ad_expiry(ad)
-        is_owner = ad.owner_id == request.user.id
-        is_admin = getattr(request.user, 'is_admin', False)
-        if not (is_owner or is_admin):
-            if can_view_ad(request.user, ad):
-                raise PermissionDenied('Only the owner or an admin can delete this ad.')
-            raise Http404
+        require_owner_or_admin(request, ad)
 
         image_files = [image.image for image in ad.images.all()]
         ad.delete()
@@ -514,10 +508,7 @@ class AdImageFileView(APIView):
 def owned_ad_or_error(request, ad_id):
     ad = get_ad_or_404(ad_id)
     sync_ad_expiry(ad)
-    if ad.owner_id != request.user.id:
-        if can_view_ad(request.user, ad):
-            raise PermissionDenied('Only the ad owner can change this ad.')
-        raise Http404
+    require_ad_owner(request, ad)
     return ad
 
 

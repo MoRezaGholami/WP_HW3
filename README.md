@@ -55,6 +55,19 @@ Authorization: Bearer <token>
 - ثبت‌نام: `POST /api/auth/register/`
 - ورود: `POST /api/auth/login/`
 - نشست فعلی: `GET /api/auth/session/`
+- فهرست شهرها: `GET /api/cities/`
+- فهرست دسته‌ها: `GET /api/categories/`
+- ثبت آگهی: `POST /api/ads/`
+- جزئیات، ویرایش و حذف آگهی: `GET|PATCH|DELETE /api/ads/{id}/`
+- فایل عکس آگهی: `GET /api/ads/{id}/images/{image_id}/`
+
+## محدودیت تصاویر
+
+- هر آگهی باید بین ۱ تا ۱۰ تصویر داشته باشد
+- فرمت واقعی فایل باید `JPEG`، `PNG` یا `WebP` باشد
+- حجم هر تصویر و مجموع تصاویر یک آگهی حداکثر ۲۰۰٬۰۰۰٬۰۰۰ بایت است
+- ثبت و ویرایش تصویر با `multipart/form-data` انجام می‌شود
+- اگر هر محدودیتی نقض شود کل درخواست `400` می‌شود و داده قبلی آگهی تغییر نمی‌کند
 
 اجرای تست‌ها:
 
@@ -62,4 +75,4 @@ Authorization: Bearer <token>
 python manage.py test accounts ads
 ```
 
-این README در فاز ۱۳ کامل می‌شود: محدودیت تصاویر و نمونه کد موقعیت مرورگر.
+این README در فاز ۱۳ کامل می‌شود: نمونه کد موقعیت مرورگر.

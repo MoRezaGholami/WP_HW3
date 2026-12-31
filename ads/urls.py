@@ -1,7 +1,9 @@
 from django.urls import path
 
 from ads.views import (
+    AdAcceptView,
     AdArchiveView,
+    AdDenyView,
     AdDetailView,
     AdImageFileView,
     AdListCreateView,
@@ -20,6 +22,8 @@ urlpatterns = [
     path('ads/<int:ad_id>/archive/', AdArchiveView.as_view(), name='ad-archive'),
     path('ads/<int:ad_id>/special/', AdSpecialView.as_view(), name='ad-special'),
     path('ads/<int:ad_id>/renew/', AdRenewView.as_view(), name='ad-renew'),
+    path('ads/<int:ad_id>/accept/', AdAcceptView.as_view(), name='ad-accept'),
+    path('ads/<int:ad_id>/deny/', AdDenyView.as_view(), name='ad-deny'),
     path('ads/<int:ad_id>/', AdDetailView.as_view(), name='ad-detail'),
     path(
         'ads/<int:ad_id>/images/<int:image_id>/',

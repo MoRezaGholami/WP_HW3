@@ -22,13 +22,16 @@ from ads.serializers import (
     CitySerializer,
     MyAdSerializer,
 )
+from accounts.permissions import IsAdminRole
 from ads.services import (
     SPECIAL_DURATION,
     assert_active_ad_capacity,
     can_view_ad,
     can_view_ad_image,
+    deny_ad,
     is_publicly_visible,
     is_special_active,
+    publish_ad,
     renew_ad,
     sync_ad_expiry,
     sync_due_expiries,
@@ -681,6 +684,101 @@ class AdRenewView(APIView):
                 raise Conflict('Only expired ads can be renewed.')
             assert_active_ad_capacity(request.user)
             renew_ad(ad)
+        ad = get_ad_or_404(ad.pk)
+        return Response(serialize_ad(ad, request))
+
+
+def pending_ad_or_conflict(ad_id):
+    ad = get_ad_or_404(ad_id)
+    sync_ad_expiry(ad)
+    if ad.status != Ad.Status.PENDING:
+        raise Conflict('Only pending ads can be accepted or denied.')
+    return ad
+
+
+class AdAcceptView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    @extend_schema(
+        tags=['moderation'],
+        summary='Accept a pending ad',
+        responses={200: AdDetailSerializer, 401: dict, 403: dict, 404: dict, 409: dict},
+        examples=[
+            OpenApiExample(
+                'Accepted ad',
+                value={
+                    'id': 8,
+                    'status': 'published',
+                    'published_at': '2026-12-31T12:00:00+03:30',
+                    'expires_at': '2027-01-30T12:00:00+03:30',
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Accept not allowed',
+                value={'detail': 'Only pending ads can be accepted or denied.'},
+                response_only=True,
+                status_codes=['409'],
+            ),
+        ],
+    )
+    def post(self, request, ad_id):
+        ad = pending_ad_or_conflict(ad_id)
+        publish_ad(ad)
+        ad = get_ad_or_404(ad.pk)
+        return Response(serialize_ad(ad, request))
+
+
+class AdDenyView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    @extend_schema(
+        tags=['moderation'],
+        summary='Deny a pending ad with a reason',
+        request={
+            'application/json': {
+                'type': 'object',
+                'properties': {'reason': {'type': 'string'}},
+                'required': ['reason'],
+            }
+        },
+        responses={200: AdDetailSerializer, 400: dict, 401: dict, 403: dict, 404: dict, 409: dict},
+        examples=[
+            OpenApiExample(
+                'Valid denial',
+                value={'reason': 'Photos do not match the description.'},
+                request_only=True,
+            ),
+            OpenApiExample(
+                'Denied ad',
+                value={
+                    'id': 8,
+                    'status': 'rejected',
+                    'rejection_reason': 'Photos do not match the description.',
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Empty denial reason',
+                value={'reason': ''},
+                request_only=True,
+            ),
+            OpenApiExample(
+                'Empty reason error',
+                value={'reason': ['Rejection reason cannot be empty.']},
+                response_only=True,
+                status_codes=['400'],
+            ),
+        ],
+    )
+    def post(self, request, ad_id):
+        reason = request.data.get('reason', '')
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValidationError({'reason': ['Rejection reason cannot be empty.']})
+        ad = pending_ad_or_conflict(ad_id)
+        deny_ad(ad, reason.strip())
         ad = get_ad_or_404(ad.pk)
         return Response(serialize_ad(ad, request))
 

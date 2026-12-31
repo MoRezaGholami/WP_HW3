@@ -100,6 +100,17 @@ def publish_ad(ad, at=None):
     return ad
 
 
+def deny_ad(ad, reason, at=None):
+    at = current_time(at)
+    sync_ad_expiry(ad, at)
+    if ad.status != Ad.Status.PENDING:
+        raise Conflict('Only pending ads can be denied.')
+    ad.status = Ad.Status.REJECTED
+    ad.rejection_reason = reason
+    ad.save(update_fields=['status', 'rejection_reason', 'updated_at'])
+    return ad
+
+
 def renew_ad(ad, at=None):
     at = current_time(at)
     sync_ad_expiry(ad, at)

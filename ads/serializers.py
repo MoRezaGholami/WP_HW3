@@ -28,6 +28,71 @@ class AdImageSerializer(serializers.Serializer):
     sort_order = serializers.IntegerField()
 
 
+class AdListSerializer(serializers.ModelSerializer):
+    owner_id = serializers.IntegerField(read_only=True)
+    category = CategorySerializer(read_only=True)
+    city = CitySerializer(read_only=True)
+    price = serializers.SerializerMethodField()
+    is_special = serializers.SerializerMethodField()
+    distance_km = serializers.SerializerMethodField()
+    thumbnail = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Ad
+        fields = (
+            'id',
+            'owner_id',
+            'title',
+            'category',
+            'city',
+            'price',
+            'neighborhood',
+            'latitude',
+            'longitude',
+            'status',
+            'is_special',
+            'distance_km',
+            'thumbnail',
+            'created_at',
+        )
+
+    def get_price(self, ad):
+        if ad.price is None:
+            return None
+        return str(ad.price)
+
+    def get_is_special(self, ad):
+        from django.utils import timezone
+
+        return bool(ad.special_until and ad.special_until > timezone.now())
+
+    def get_distance_km(self, ad):
+        distance = getattr(ad, 'distance_km', None)
+        if distance is None:
+            return None
+        return distance
+
+    def get_thumbnail(self, ad):
+        image = next(iter(ad.images.all()), None)
+        if image is None:
+            return None
+        request = self.context.get('request')
+        url = f'/api/ads/{ad.id}/images/{image.id}/'
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if data.get('latitude') is not None:
+            data['latitude'] = str(instance.latitude)
+        if data.get('longitude') is not None:
+            data['longitude'] = str(instance.longitude)
+        if data.get('distance_km') is None:
+            data.pop('distance_km', None)
+        return data
+
+
 class AdDetailSerializer(serializers.ModelSerializer):
     owner_id = serializers.IntegerField(read_only=True)
     category = CategorySerializer(read_only=True)

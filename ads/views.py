@@ -11,8 +11,10 @@ from rest_framework.views import APIView
 
 from ads.images import validate_image_set
 from ads.models import Ad, AdImage, Category, City
+from ads.query import build_ad_list
 from ads.serializers import (
     AdDetailSerializer,
+    AdListSerializer,
     AdWriteSerializer,
     CategorySerializer,
     CitySerializer,
@@ -108,9 +110,143 @@ class CategoryListView(APIView):
         return Response(CategorySerializer(Category.objects.all(), many=True).data)
 
 
-class AdCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+class AdListCreateView(APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
+    @extend_schema(
+        tags=['ads'],
+        summary='List, search, filter, and sort ads',
+        parameters=[
+            OpenApiParameter('search', str, OpenApiParameter.QUERY, examples=[
+                OpenApiExample('Title search', value='bike'),
+            ]),
+            OpenApiParameter('category', int, OpenApiParameter.QUERY),
+            OpenApiParameter('city', int, OpenApiParameter.QUERY, examples=[
+                OpenApiExample('Tehran city id', value=1),
+            ]),
+            OpenApiParameter('min_price', str, OpenApiParameter.QUERY, examples=[
+                OpenApiExample('Minimum price', value='10'),
+            ]),
+            OpenApiParameter('max_price', str, OpenApiParameter.QUERY),
+            OpenApiParameter('lat', str, OpenApiParameter.QUERY, examples=[
+                OpenApiExample('Origin latitude', value='35.70'),
+            ]),
+            OpenApiParameter('lon', str, OpenApiParameter.QUERY, examples=[
+                OpenApiExample('Origin longitude', value='51.40'),
+            ]),
+            OpenApiParameter('radius_km', str, OpenApiParameter.QUERY, examples=[
+                OpenApiExample('Five kilometer radius', value='5'),
+            ]),
+            OpenApiParameter(
+                'ordering',
+                str,
+                OpenApiParameter.QUERY,
+                description='newest, price_asc, or price_desc. Negotiable ads are last in price ordering.',
+            ),
+            OpenApiParameter('status', str, OpenApiParameter.QUERY),
+            OpenApiParameter('page', int, OpenApiParameter.QUERY),
+            OpenApiParameter('page_size', int, OpenApiParameter.QUERY),
+        ],
+        responses={200: dict, 400: dict, 403: dict},
+        examples=[
+            OpenApiExample(
+                'Published ad list',
+                value={
+                    'count': 1,
+                    'page': 1,
+                    'page_size': 10,
+                    'results': [
+                        {
+                            'id': 12,
+                            'owner_id': 3,
+                            'title': 'bike for sale',
+                            'category': {'id': 1, 'name': 'Vehicles', 'parent_id': None},
+                            'city': {'id': 1, 'name': 'Tehran'},
+                            'price': '50',
+                            'neighborhood': 'Vanak',
+                            'latitude': '35.70',
+                            'longitude': '51.40',
+                            'status': 'published',
+                            'is_special': True,
+                            'thumbnail': 'http://127.0.0.1:8000/api/ads/12/images/4/',
+                            'created_at': '2026-12-31T12:00:00+03:30',
+                        }
+                    ],
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Nearby search result',
+                value={
+                    'count': 1,
+                    'page': 1,
+                    'page_size': 10,
+                    'results': [
+                        {
+                            'id': 12,
+                            'owner_id': 3,
+                            'title': 'bike for sale',
+                            'category': {'id': 1, 'name': 'Vehicles', 'parent_id': None},
+                            'city': {'id': 1, 'name': 'Tehran'},
+                            'price': '50',
+                            'neighborhood': 'Vanak',
+                            'latitude': '35.71',
+                            'longitude': '51.40',
+                            'status': 'published',
+                            'is_special': False,
+                            'distance_km': 1.11,
+                            'thumbnail': None,
+                            'created_at': '2026-12-31T12:00:00+03:30',
+                        }
+                    ],
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Invalid nearby search',
+                value={'detail': 'lat, lon, and radius_km must be sent together.'},
+                response_only=True,
+                status_codes=['400'],
+            ),
+            OpenApiExample(
+                'Status filter forbidden',
+                value={'detail': 'Only admins can filter ads by status.'},
+                response_only=True,
+                status_codes=['403'],
+            ),
+        ],
+        description=(
+            'Public list shows published, unexpired ads. '
+            'Example queries: search=bike&city=1&min_price=10 and '
+            'search=bike&lat=35.70&lon=51.40&radius_km=5. '
+            'Special ads appear first. Price filters exclude negotiable ads; '
+            'in price_asc and price_desc those ads are listed last. '
+            'Nearby search requires lat, lon, and radius_km together. '
+            'Only admins may send status.'
+        ),
+    )
+    def get(self, request):
+        payload = build_ad_list(request)
+        results = AdListSerializer(
+            payload['results'],
+            many=True,
+            context={'request': request},
+        ).data
+        return Response(
+            {
+                'count': payload['count'],
+                'page': payload['page'],
+                'page_size': payload['page_size'],
+                'results': results,
+            }
+        )
 
     @extend_schema(
         tags=['ads'],

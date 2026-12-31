@@ -5,6 +5,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import AuthToken
+from accounts.ratelimit import (
+    client_ip,
+    login_retry_after,
+    reached_credential_check,
+    record_login_attempt,
+)
 from accounts.serializers import (
     LoginSerializer,
     RegisterSerializer,
@@ -68,7 +74,7 @@ class LoginView(APIView):
         tags=['auth'],
         summary='Login and receive a token',
         request=LoginSerializer,
-        responses={200: dict, 400: dict},
+        responses={200: dict, 400: dict, 429: dict},
         examples=[
             OpenApiExample(
                 'Valid login',
@@ -95,9 +101,33 @@ class LoginView(APIView):
                 value={'username': 'sara', 'password': 'wrong-password'},
                 request_only=True,
             ),
+            OpenApiExample(
+                'Login rate limited',
+                value={'detail': 'Too many login attempts.'},
+                response_only=True,
+                status_codes=['429'],
+            ),
         ],
+        description=(
+            'Username is limited to 5 attempts per sliding 60 seconds. '
+            'Each IP is limited to 20 attempts per sliding 300 seconds. '
+            'A blocked request returns 429 and Retry-After without checking credentials.'
+        ),
     )
     def post(self, request):
+        username = request.data.get('username')
+        ip_address = client_ip(request)
+        if reached_credential_check(request.data):
+            retry_after = login_retry_after(str(username), ip_address)
+            if retry_after is not None:
+                response = Response(
+                    {'detail': 'Too many login attempts.'},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+                response['Retry-After'] = str(retry_after)
+                return response
+            record_login_attempt(str(username), ip_address)
+
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data['user']

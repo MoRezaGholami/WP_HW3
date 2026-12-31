@@ -54,3 +54,15 @@ class AuthToken(models.Model):
         return cls.objects.filter(user=user, revoked_at__isnull=True).update(
             revoked_at=timezone.now()
         )
+
+
+class LoginAttempt(models.Model):
+    username = models.CharField(max_length=150, db_index=True)
+    ip_address = models.CharField(max_length=64, db_index=True)
+    created_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f'Login attempt for {self.username} from {self.ip_address}'

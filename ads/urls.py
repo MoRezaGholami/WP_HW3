@@ -5,6 +5,7 @@ from ads.views import (
     AdDetailView,
     AdImageFileView,
     AdListCreateView,
+    AdRenewView,
     AdSpecialView,
     CategoryListView,
     CityListView,
@@ -18,6 +19,7 @@ urlpatterns = [
     path('ads/', AdListCreateView.as_view(), name='ad-list-create'),
     path('ads/<int:ad_id>/archive/', AdArchiveView.as_view(), name='ad-archive'),
     path('ads/<int:ad_id>/special/', AdSpecialView.as_view(), name='ad-special'),
+    path('ads/<int:ad_id>/renew/', AdRenewView.as_view(), name='ad-renew'),
     path('ads/<int:ad_id>/', AdDetailView.as_view(), name='ad-detail'),
     path(
         'ads/<int:ad_id>/images/<int:image_id>/',

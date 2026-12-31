@@ -29,7 +29,9 @@ from ads.services import (
     can_view_ad_image,
     is_publicly_visible,
     is_special_active,
+    renew_ad,
     sync_ad_expiry,
+    sync_due_expiries,
     sync_owner_ad_expiries,
 )
 
@@ -58,6 +60,8 @@ def get_ad_or_404(ad_id):
 
 def visible_ad_or_404(request, ad_id):
     ad = get_ad_or_404(ad_id)
+    sync_due_expiries()
+    ad.refresh_from_db()
     sync_ad_expiry(ad)
     if not can_view_ad(request.user, ad):
         raise Http404
@@ -625,6 +629,58 @@ class AdSpecialView(APIView):
             raise Conflict('This ad is already special.')
         ad.special_until = timezone.now() + SPECIAL_DURATION
         ad.save(update_fields=['special_until', 'updated_at'])
+        ad = get_ad_or_404(ad.pk)
+        return Response(serialize_ad(ad, request))
+
+
+class AdRenewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['ads'],
+        summary='Renew an expired owned ad',
+        responses={200: AdDetailSerializer, 401: dict, 403: dict, 404: dict, 409: dict},
+        examples=[
+            OpenApiExample(
+                'Renewed ad',
+                value={
+                    'id': 8,
+                    'status': 'pending',
+                    'published_at': None,
+                    'expires_at': None,
+                    'special_until': '2027-01-07T12:00:00+03:30',
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Renew not allowed',
+                value={'detail': 'Only expired ads can be renewed.'},
+                response_only=True,
+                status_codes=['409'],
+            ),
+            OpenApiExample(
+                'Active ad limit reached',
+                value={'detail': 'Active ad limit of 10 has been reached.'},
+                response_only=True,
+                status_codes=['409'],
+            ),
+        ],
+        description=(
+            'Only the owner can renew an expired ad. Renewal checks the active-ad cap, '
+            'returns the ad to pending review, and clears the previous expiry. '
+            'The previous special_until value is left unchanged.'
+        ),
+    )
+    def post(self, request, ad_id):
+        ad = owned_ad_or_error(request, ad_id)
+        with transaction.atomic():
+            ad = get_ad_or_404(ad_id)
+            sync_ad_expiry(ad)
+            if ad.status != Ad.Status.EXPIRED:
+                raise Conflict('Only expired ads can be renewed.')
+            assert_active_ad_capacity(request.user)
+            renew_ad(ad)
         ad = get_ad_or_404(ad.pk)
         return Response(serialize_ad(ad, request))
 

@@ -7,6 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from ads.models import Ad
 from ads.serializers import round_coordinate
+from ads.services import sync_due_expiries
 
 DEFAULT_PAGE_SIZE = 10
 MAX_PAGE_SIZE = 50
@@ -145,6 +146,7 @@ def sort_ads(ads, ordering, now):
 def build_ad_list(request):
     params = request.query_params
     now = timezone.now()
+    sync_due_expiries(now)
     user = request.user
     status_param = params.get('status')
 

@@ -59,12 +59,66 @@ def assert_active_ad_capacity(user, at=None):
         raise Conflict('Active ad limit of 10 has been reached.')
 
 
+def sync_due_expiries(at=None):
+    at = current_time(at)
+    Ad.objects.exclude(status=Ad.Status.ARCHIVED).filter(
+        expires_at__isnull=False,
+        expires_at__lte=at,
+    ).exclude(status=Ad.Status.EXPIRED).update(status=Ad.Status.EXPIRED)
+
+
 def sync_owner_ad_expiries(user, at=None):
     at = current_time(at)
     user.ads.exclude(status=Ad.Status.ARCHIVED).filter(
         expires_at__isnull=False,
         expires_at__lte=at,
     ).exclude(status=Ad.Status.EXPIRED).update(status=Ad.Status.EXPIRED)
+
+
+def publish_ad(ad, at=None):
+    """Publish an ad. First approval of a cycle sets the 30-day deadline."""
+    at = current_time(at)
+    sync_ad_expiry(ad, at)
+    if ad.status == Ad.Status.EXPIRED:
+        raise Conflict('Expired ads cannot be published.')
+    if ad.status == Ad.Status.ARCHIVED:
+        raise Conflict('Archived ads cannot be published.')
+    ad.status = Ad.Status.PUBLISHED
+    if ad.published_at is None:
+        ad.published_at = at
+        ad.expires_at = expiry_deadline(at)
+    ad.rejection_reason = ''
+    ad.save(
+        update_fields=[
+            'status',
+            'published_at',
+            'expires_at',
+            'rejection_reason',
+            'updated_at',
+        ]
+    )
+    return ad
+
+
+def renew_ad(ad, at=None):
+    at = current_time(at)
+    sync_ad_expiry(ad, at)
+    if ad.status != Ad.Status.EXPIRED:
+        raise Conflict('Only expired ads can be renewed.')
+    ad.status = Ad.Status.PENDING
+    ad.published_at = None
+    ad.expires_at = None
+    ad.rejection_reason = ''
+    ad.save(
+        update_fields=[
+            'status',
+            'published_at',
+            'expires_at',
+            'rejection_reason',
+            'updated_at',
+        ]
+    )
+    return ad
 
 
 def is_publicly_visible(ad, at=None):

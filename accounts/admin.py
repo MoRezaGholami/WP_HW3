@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
-from accounts.models import User
+from accounts.models import AuthToken, User
 
 
 @admin.register(User)
@@ -14,3 +14,9 @@ class CustomUserAdmin(UserAdmin):
     add_fieldsets = UserAdmin.add_fieldsets + (
         ('Profile', {'fields': ('display_name', 'contact_info', 'role')}),
     )
+
+
+@admin.register(AuthToken)
+class AuthTokenAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'created_at', 'revoked_at')
+    search_fields = ('user__username', 'key')

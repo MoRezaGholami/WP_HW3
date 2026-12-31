@@ -127,13 +127,32 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'accounts.authentication.AuthTokenAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.AllowAny',
+    ],
+    'EXCEPTION_HANDLER': 'accounts.exceptions.api_exception_handler',
 }
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Divar API',
-    'DESCRIPTION': 'Backend for the Divar-like classified ads system.',
+    'DESCRIPTION': (
+        'Backend for the Divar-like classified ads system. '
+        'Send the login token as Authorization: Bearer TOKEN.'
+    ),
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'APPEND_COMPONENTS': {
+        'securitySchemes': {
+            'bearerAuth': {
+                'type': 'http',
+                'scheme': 'bearer',
+            }
+        }
+    },
+    'SECURITY': [{'bearerAuth': []}],
 }
 
 # Default primary key field type

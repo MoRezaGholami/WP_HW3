@@ -66,3 +66,41 @@ class LoginAttempt(models.Model):
 
     def __str__(self):
         return f'Login attempt for {self.username} from {self.ip_address}'
+
+
+class ApiHit(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='api_hits',
+        null=True,
+        blank=True,
+    )
+    ip_address = models.CharField(max_length=64, db_index=True)
+    created_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ['created_at']
+        indexes = [
+            models.Index(fields=['user', 'created_at']),
+            models.Index(fields=['ip_address', 'created_at']),
+        ]
+
+
+class RatePause(models.Model):
+    class Kind(models.TextChoices):
+        USER = 'user', 'User'
+        IP = 'ip', 'IP'
+
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    key = models.CharField(max_length=64)
+    blocked_until = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['kind', 'key'], name='unique_rate_pause_target'),
+        ]
+
+    def __str__(self):
+        return f'{self.kind}:{self.key} until {self.blocked_until}'
+

@@ -1,3 +1,4 @@
+from django.db import transaction
 from drf_spectacular.utils import OpenApiExample, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -118,15 +119,16 @@ class LoginView(APIView):
         username = request.data.get('username')
         ip_address = client_ip(request)
         if reached_credential_check(request.data):
-            retry_after = login_retry_after(str(username), ip_address)
-            if retry_after is not None:
-                response = Response(
-                    {'detail': 'Too many login attempts.'},
-                    status=status.HTTP_429_TOO_MANY_REQUESTS,
-                )
-                response['Retry-After'] = str(retry_after)
-                return response
-            record_login_attempt(str(username), ip_address)
+            with transaction.atomic():
+                retry_after = login_retry_after(str(username), ip_address)
+                if retry_after is not None:
+                    response = Response(
+                        {'detail': 'Too many login attempts.'},
+                        status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    )
+                    response['Retry-After'] = str(retry_after)
+                    return response
+                record_login_attempt(str(username), ip_address)
 
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

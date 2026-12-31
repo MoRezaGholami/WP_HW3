@@ -53,6 +53,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'accounts.middleware.ApiRateLimitMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -164,6 +165,10 @@ SPECTACULAR_SETTINGS = {
         }
     },
     'SECURITY': [{'bearerAuth': []}],
+    'POSTPROCESSING_HOOKS': [
+        'drf_spectacular.hooks.postprocess_schema_enums',
+        'accounts.schema.add_rate_limit_responses',
+    ],
 }
 
 # Default primary key field type

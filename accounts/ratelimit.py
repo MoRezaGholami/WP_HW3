@@ -1,8 +1,7 @@
 import math
 from datetime import timedelta
 
-from django.utils import timezone
-
+from accounts import clock
 from accounts.models import LoginAttempt
 
 USERNAME_LIMIT = 5
@@ -12,7 +11,7 @@ IP_WINDOW_SECONDS = 300
 
 
 def current_time(at=None):
-    return at or timezone.now()
+    return at or clock.now()
 
 
 def client_ip(request):

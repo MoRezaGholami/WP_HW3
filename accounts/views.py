@@ -8,6 +8,8 @@ from accounts.models import AuthToken
 from accounts.serializers import (
     LoginSerializer,
     RegisterSerializer,
+    UserProfileSerializer,
+    UserProfileUpdateSerializer,
     UserPublicSerializer,
 )
 
@@ -119,3 +121,72 @@ class SessionView(APIView):
     )
     def get(self, request):
         return Response(UserPublicSerializer(request.user).data)
+
+
+class ProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['auth'],
+        summary='View the current user profile',
+        responses={200: UserProfileSerializer, 401: dict},
+        examples=[
+            OpenApiExample(
+                'Own profile',
+                value={
+                    'id': 1,
+                    'username': 'sara',
+                    'display_name': 'Sara',
+                    'contact_info': '09120000000',
+                    'role': 'user',
+                    'date_joined': '2026-12-31T12:00:00+03:30',
+                },
+                response_only=True,
+                status_codes=['200'],
+            )
+        ],
+    )
+    def get(self, request):
+        return Response(UserProfileSerializer(request.user).data)
+
+    @extend_schema(
+        tags=['auth'],
+        summary='Update the current user profile',
+        request=UserProfileUpdateSerializer,
+        responses={200: UserProfileSerializer, 400: dict, 401: dict},
+        examples=[
+            OpenApiExample(
+                'Valid profile update',
+                value={'display_name': 'Sara N.', 'contact_info': '09121111111'},
+                request_only=True,
+            ),
+            OpenApiExample(
+                'Updated profile',
+                value={
+                    'id': 1,
+                    'username': 'sara',
+                    'display_name': 'Sara N.',
+                    'contact_info': '09121111111',
+                    'role': 'user',
+                    'date_joined': '2026-12-31T12:00:00+03:30',
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Role change rejected',
+                value={'role': 'admin'},
+                request_only=True,
+            ),
+        ],
+    )
+    def patch(self, request):
+        serializer = UserProfileUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        if 'display_name' in serializer.validated_data:
+            user.display_name = serializer.validated_data['display_name']
+        if 'contact_info' in serializer.validated_data:
+            user.contact_info = serializer.validated_data['contact_info']
+        user.save()
+        return Response(UserProfileSerializer(user).data)

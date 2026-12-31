@@ -2,7 +2,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from rest_framework import serializers
 
-from ads.models import Ad, Category, City
+from ads.models import Ad, Category, City, Report
 
 
 def round_coordinate(value):
@@ -290,3 +290,36 @@ class AdWriteSerializer(serializers.Serializer):
             attrs['latitude'] = latitude
             attrs['longitude'] = longitude
         return attrs
+
+
+class ReportCreateSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=255)
+    description = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_reason(self, value):
+        reason = value.strip()
+        if not reason:
+            raise serializers.ValidationError('Reason cannot be empty.')
+        return reason
+
+
+class ReportSerializer(serializers.ModelSerializer):
+    ad_id = serializers.IntegerField(read_only=True)
+    reporter_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Report
+        fields = (
+            'id',
+            'ad_id',
+            'reporter_id',
+            'reason',
+            'description',
+            'status',
+            'created_at',
+        )
+        read_only_fields = fields
+
+
+class ReportUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Report.Status.choices)

@@ -12,6 +12,43 @@ class UserPublicSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class UserProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ('id', 'username', 'display_name', 'contact_info', 'role', 'date_joined')
+        read_only_fields = ('id', 'username', 'role', 'date_joined')
+
+    def validate_display_name(self, value):
+        display_name = value.strip()
+        if not display_name:
+            raise serializers.ValidationError('Display name cannot be empty.')
+        return display_name
+
+
+class UserProfileUpdateSerializer(serializers.Serializer):
+    display_name = serializers.CharField(max_length=150, required=False)
+    contact_info = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    role = serializers.CharField(required=False)
+
+    def validate_display_name(self, value):
+        display_name = value.strip()
+        if not display_name:
+            raise serializers.ValidationError('Display name cannot be empty.')
+        return display_name
+
+    def validate(self, attrs):
+        if 'role' in self.initial_data:
+            raise serializers.ValidationError({'role': ['Role cannot be changed.']})
+        return attrs
+
+
+class PublicUserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ('id', 'display_name', 'date_joined')
+        read_only_fields = fields
+
+
 class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     password = serializers.CharField(write_only=True, trim_whitespace=False)

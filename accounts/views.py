@@ -1,11 +1,14 @@
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiExample, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import AuthToken
+from accounts import clock
+from accounts.models import AuthToken, User
+from accounts.permissions import IsAdminRole
 from accounts.ratelimit import (
     client_ip,
     login_retry_after,
@@ -15,6 +18,7 @@ from accounts.ratelimit import (
 from accounts.serializers import (
     LoginSerializer,
     RegisterSerializer,
+    UserBlockSerializer,
     UserProfileSerializer,
     UserProfileUpdateSerializer,
     UserPublicSerializer,
@@ -75,7 +79,7 @@ class LoginView(APIView):
         tags=['auth'],
         summary='Login and receive a token',
         request=LoginSerializer,
-        responses={200: dict, 400: dict, 429: dict},
+        responses={200: dict, 400: dict, 403: dict, 429: dict},
         examples=[
             OpenApiExample(
                 'Valid login',
@@ -108,6 +112,12 @@ class LoginView(APIView):
                 response_only=True,
                 status_codes=['429'],
             ),
+            OpenApiExample(
+                'Account blocked',
+                value={'detail': 'User account is blocked.'},
+                response_only=True,
+                status_codes=['403'],
+            ),
         ],
         description=(
             'Username is limited to 5 attempts per sliding 60 seconds. '
@@ -133,6 +143,11 @@ class LoginView(APIView):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data['user']
+        if user.blocked_until is not None and user.blocked_until > clock.now():
+            return Response(
+                {'detail': 'User account is blocked.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         token = AuthToken.issue_for_user(user)
         return Response(
             {
@@ -222,3 +237,58 @@ class ProfileView(APIView):
             user.contact_info = serializer.validated_data['contact_info']
         user.save()
         return Response(UserProfileSerializer(user).data)
+
+
+class UserBlockView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    @extend_schema(
+        tags=['users'],
+        summary='Temporarily block a regular user',
+        request=UserBlockSerializer,
+        responses={200: dict, 400: dict, 401: dict, 403: dict, 404: dict},
+        examples=[
+            OpenApiExample(
+                'Valid block',
+                value={'blocked_until': '2026-12-31T18:00:00+03:30'},
+                request_only=True,
+            ),
+            OpenApiExample(
+                'Blocked user',
+                value={'id': 3, 'blocked_until': '2026-12-31T18:00:00+03:30'},
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'End time is not in the future',
+                value={'blocked_until': '2026-12-30T18:00:00+03:30'},
+                request_only=True,
+            ),
+        ],
+        description=(
+            'Only an admin can block a regular user until a future time. '
+            'A successful block revokes every active token for that account.'
+        ),
+    )
+    def post(self, request, user_id):
+        target = get_object_or_404(User, pk=user_id)
+        if target.is_admin or target.id == request.user.id:
+            return Response(
+                {'detail': 'You do not have permission to perform this action.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = UserBlockSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        blocked_until = serializer.validated_data['blocked_until']
+        if blocked_until <= clock.now():
+            return Response(
+                {'blocked_until': ['End time must be in the future.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target.blocked_until = blocked_until
+        target.save(update_fields=['blocked_until'])
+        AuthToken.revoke_all_for_user(target)
+        return Response({'id': target.id, 'blocked_until': target.blocked_until})
+

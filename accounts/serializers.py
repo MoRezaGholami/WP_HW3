@@ -80,6 +80,10 @@ class RegisterSerializer(serializers.Serializer):
         )
 
 
+class UserBlockSerializer(serializers.Serializer):
+    blocked_until = serializers.DateTimeField()
+
+
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from accounts.views import UserBlockView
 from ads.community import (
     AdFavoriteView,
     AdReportCreateView,
@@ -30,6 +31,7 @@ urlpatterns = [
     path('reports/', ReportListView.as_view(), name='report-list'),
     path('reports/<int:report_id>/', ReportDetailView.as_view(), name='report-detail'),
     path('users/<int:user_id>/', PublicUserProfileView.as_view(), name='public-user-profile'),
+    path('users/<int:user_id>/block/', UserBlockView.as_view(), name='user-block'),
     path('ads/', AdListCreateView.as_view(), name='ad-list-create'),
     path('ads/<int:ad_id>/archive/', AdArchiveView.as_view(), name='ad-archive'),
     path('ads/<int:ad_id>/special/', AdSpecialView.as_view(), name='ad-special'),

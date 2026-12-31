@@ -14,6 +14,7 @@ class User(AbstractUser):
     display_name = models.CharField(max_length=150)
     contact_info = models.CharField(max_length=255, blank=True)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.USER)
+    blocked_until = models.DateTimeField(null=True, blank=True)
 
     @property
     def is_admin(self):

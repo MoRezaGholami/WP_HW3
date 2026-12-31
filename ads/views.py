@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -9,6 +10,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ads.exceptions import Conflict
 from ads.images import validate_image_set
 from ads.models import Ad, AdImage, Category, City
 from ads.query import build_ad_list
@@ -18,8 +20,18 @@ from ads.serializers import (
     AdWriteSerializer,
     CategorySerializer,
     CitySerializer,
+    MyAdSerializer,
 )
-from ads.services import can_view_ad, can_view_ad_image, sync_ad_expiry
+from ads.services import (
+    SPECIAL_DURATION,
+    assert_active_ad_capacity,
+    can_view_ad,
+    can_view_ad_image,
+    is_publicly_visible,
+    is_special_active,
+    sync_ad_expiry,
+    sync_owner_ad_expiries,
+)
 
 REVIEW_FIELDS = {
     'title',
@@ -280,17 +292,24 @@ class AdListCreateView(APIView):
                 ],
             }
         },
-        responses={201: AdDetailSerializer, 400: dict, 401: dict},
+        responses={201: AdDetailSerializer, 400: dict, 401: dict, 409: dict},
         examples=[
             OpenApiExample(
                 'Invalid create without title',
                 value={'title': '', 'description': 'bike', 'neighborhood': 'Vanak'},
                 request_only=True,
-            )
+            ),
+            OpenApiExample(
+                'Active ad limit reached',
+                value={'detail': 'Active ad limit of 10 has been reached.'},
+                response_only=True,
+                status_codes=['409'],
+            ),
         ],
         description=(
             'Creates a pending ad. Each ad needs 1 to 10 JPEG/PNG/WebP images. '
-            'Each image and the total image size of an ad must be at most 200000000 bytes.'
+            'Each image and the total image size of an ad must be at most 200000000 bytes. '
+            'A user may have at most 10 active ads.'
         ),
     )
     def post(self, request):
@@ -302,6 +321,7 @@ class AdListCreateView(APIView):
         stored_images = []
         try:
             with transaction.atomic():
+                assert_active_ad_capacity(request.user)
                 data = serializer.validated_data
                 ad = Ad.objects.create(
                     owner=request.user,
@@ -365,10 +385,7 @@ class AdDetailView(APIView):
                 raise PermissionDenied('Only the ad owner can edit this ad.')
             raise Http404
         if ad.status in {Ad.Status.ARCHIVED, Ad.Status.EXPIRED}:
-            return Response(
-                {'detail': 'Archived or expired ads cannot be edited.'},
-                status=status.HTTP_409_CONFLICT,
-            )
+            raise Conflict('Archived or expired ads cannot be edited.')
 
         serializer = AdWriteSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -392,6 +409,8 @@ class AdDetailView(APIView):
 
         try:
             with transaction.atomic():
+                if ad.status == Ad.Status.REJECTED:
+                    assert_active_ad_capacity(request.user)
                 for field in (
                     'title',
                     'description',
@@ -483,3 +502,129 @@ class AdImageFileView(APIView):
             'application/octet-stream',
         )
         return FileResponse(image.image.open('rb'), content_type=content_type)
+
+
+def owned_ad_or_error(request, ad_id):
+    ad = get_ad_or_404(ad_id)
+    sync_ad_expiry(ad)
+    if ad.owner_id != request.user.id:
+        if can_view_ad(request.user, ad):
+            raise PermissionDenied('Only the ad owner can change this ad.')
+        raise Http404
+    return ad
+
+
+class MyAdsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['ads'],
+        summary='List the current user ads in every status',
+        responses={200: MyAdSerializer(many=True), 401: dict},
+        examples=[
+            OpenApiExample(
+                'Owner ads including a rejected ad',
+                value=[
+                    {
+                        'id': 8,
+                        'owner_id': 3,
+                        'title': 'bike for sale',
+                        'category': {'id': 1, 'name': 'Vehicles', 'parent_id': None},
+                        'city': {'id': 1, 'name': 'Tehran'},
+                        'price': '50',
+                        'neighborhood': 'Vanak',
+                        'latitude': '35.70',
+                        'longitude': '51.40',
+                        'status': 'rejected',
+                        'is_special': False,
+                        'thumbnail': None,
+                        'created_at': '2026-12-31T12:00:00+03:30',
+                        'rejection_reason': 'Photos do not match the description.',
+                        'special_until': None,
+                        'expires_at': None,
+                    }
+                ],
+                response_only=True,
+                status_codes=['200'],
+            )
+        ],
+    )
+    def get(self, request):
+        sync_owner_ad_expiries(request.user)
+        ads = (
+            Ad.objects.filter(owner=request.user)
+            .select_related('category', 'city', 'owner')
+            .prefetch_related('images')
+        )
+        return Response(MyAdSerializer(ads, many=True, context={'request': request}).data)
+
+
+class AdArchiveView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['ads'],
+        summary='Archive an owned ad',
+        responses={200: AdDetailSerializer, 401: dict, 403: dict, 404: dict, 409: dict},
+        examples=[
+            OpenApiExample(
+                'Archived ad',
+                value={'id': 8, 'status': 'archived', 'title': 'bike for sale'},
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Archive not allowed',
+                value={'detail': 'Only pending, published, or rejected ads can be archived.'},
+                response_only=True,
+                status_codes=['409'],
+            ),
+        ],
+    )
+    def post(self, request, ad_id):
+        ad = owned_ad_or_error(request, ad_id)
+        if ad.status not in {Ad.Status.PENDING, Ad.Status.PUBLISHED, Ad.Status.REJECTED}:
+            raise Conflict('Only pending, published, or rejected ads can be archived.')
+        ad.status = Ad.Status.ARCHIVED
+        ad.save(update_fields=['status', 'updated_at'])
+        ad = get_ad_or_404(ad.pk)
+        return Response(serialize_ad(ad, request))
+
+
+class AdSpecialView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['ads'],
+        summary='Promote a published ad to special for 7 days',
+        responses={200: AdDetailSerializer, 401: dict, 403: dict, 404: dict, 409: dict},
+        examples=[
+            OpenApiExample(
+                'Special ad',
+                value={
+                    'id': 8,
+                    'status': 'published',
+                    'special_until': '2027-01-07T12:00:00+03:30',
+                },
+                response_only=True,
+                status_codes=['200'],
+            ),
+            OpenApiExample(
+                'Special already active',
+                value={'detail': 'This ad is already special.'},
+                response_only=True,
+                status_codes=['409'],
+            ),
+        ],
+    )
+    def post(self, request, ad_id):
+        ad = owned_ad_or_error(request, ad_id)
+        if not is_publicly_visible(ad):
+            raise Conflict('Only a published, unexpired ad can be made special.')
+        if is_special_active(ad):
+            raise Conflict('This ad is already special.')
+        ad.special_until = timezone.now() + SPECIAL_DURATION
+        ad.save(update_fields=['special_until', 'updated_at'])
+        ad = get_ad_or_404(ad.pk)
+        return Response(serialize_ad(ad, request))
+

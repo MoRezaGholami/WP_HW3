@@ -93,6 +93,25 @@ class AdListSerializer(serializers.ModelSerializer):
         return data
 
 
+class MyAdSerializer(AdListSerializer):
+    rejection_reason = serializers.CharField(read_only=True)
+    special_until = serializers.DateTimeField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)
+
+    class Meta(AdListSerializer.Meta):
+        fields = AdListSerializer.Meta.fields + (
+            'rejection_reason',
+            'special_until',
+            'expires_at',
+        )
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.status != Ad.Status.REJECTED:
+            data.pop('rejection_reason', None)
+        return data
+
+
 class AdDetailSerializer(serializers.ModelSerializer):
     owner_id = serializers.IntegerField(read_only=True)
     category = CategorySerializer(read_only=True)

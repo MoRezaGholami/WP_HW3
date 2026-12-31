@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.db.models import Q
 from django.utils import timezone
 
+from ads.exceptions import Conflict
 from ads.models import Ad
 from accounts.models import User
 
@@ -51,6 +52,19 @@ def active_ads_q(at=None):
 
 def count_active_ads(user, at=None):
     return user.ads.filter(active_ads_q(at)).count()
+
+
+def assert_active_ad_capacity(user, at=None):
+    if count_active_ads(user, at) >= ACTIVE_AD_LIMIT:
+        raise Conflict('Active ad limit of 10 has been reached.')
+
+
+def sync_owner_ad_expiries(user, at=None):
+    at = current_time(at)
+    user.ads.exclude(status=Ad.Status.ARCHIVED).filter(
+        expires_at__isnull=False,
+        expires_at__lte=at,
+    ).exclude(status=Ad.Status.EXPIRED).update(status=Ad.Status.EXPIRED)
 
 
 def is_publicly_visible(ad, at=None):

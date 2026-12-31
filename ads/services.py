@@ -1,0 +1,79 @@
+from datetime import timedelta
+
+from django.db.models import Q
+from django.utils import timezone
+
+from ads.models import Ad
+from accounts.models import User
+
+ACTIVE_AD_LIMIT = 10
+AD_LIFETIME = timedelta(days=30)
+SPECIAL_DURATION = timedelta(days=7)
+
+
+def current_time(at=None):
+    return at or timezone.now()
+
+
+def expiry_deadline(published_at):
+    return published_at + AD_LIFETIME
+
+
+def has_expiry_passed(ad, at=None):
+    at = current_time(at)
+    return ad.expires_at is not None and ad.expires_at <= at
+
+
+def sync_ad_expiry(ad, at=None, save=True):
+    """Mark due ads as expired. Archived ads stay archived."""
+    at = current_time(at)
+    if ad.status == Ad.Status.ARCHIVED:
+        return ad
+    if has_expiry_passed(ad, at) and ad.status != Ad.Status.EXPIRED:
+        ad.status = Ad.Status.EXPIRED
+        if save:
+            ad.save(update_fields=['status', 'updated_at'])
+    return ad
+
+
+def is_active_ad(ad, at=None):
+    at = current_time(at)
+    if has_expiry_passed(ad, at):
+        return False
+    return ad.status in {Ad.Status.PENDING, Ad.Status.PUBLISHED}
+
+
+def active_ads_q(at=None):
+    at = current_time(at)
+    not_expired = Q(expires_at__isnull=True) | Q(expires_at__gt=at)
+    return Q(status__in=[Ad.Status.PENDING, Ad.Status.PUBLISHED]) & not_expired
+
+
+def count_active_ads(user, at=None):
+    return user.ads.filter(active_ads_q(at)).count()
+
+
+def is_publicly_visible(ad, at=None):
+    at = current_time(at)
+    if has_expiry_passed(ad, at):
+        return False
+    return ad.status == Ad.Status.PUBLISHED
+
+
+def is_special_active(ad, at=None):
+    at = current_time(at)
+    return bool(ad.special_until and ad.special_until > at)
+
+
+def can_view_ad(user, ad, at=None):
+    if is_publicly_visible(ad, at):
+        return True
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if user.pk == ad.owner_id:
+        return True
+    return getattr(user, 'role', None) == User.Role.ADMIN
+
+
+def can_view_ad_image(user, ad, at=None):
+    return can_view_ad(user, ad, at)
